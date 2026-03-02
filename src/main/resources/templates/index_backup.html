@@ -1,0 +1,75 @@
+"<!DOCTYPE html>
+<html lang=\"en\" xmlns:th=\"http://www.thymeleaf.org\">
+
+<head>
+  <meta charset=\"utf-8\">
+  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+  <title>Betfair UI</title>
+  <link href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css\" rel=\"stylesheet\">
+</head>
+
+<body>
+  <nav class=\"navbar navbar-expand-lg navbar-light bg-light\">
+    <div class=\"container-fluid\">
+      <a class=\"navbar-brand\" href=\"/\">Betfair UI</a>
+      <div class=\"d-flex\">
+        <span class=\"navbar-text me-3\">
+          Welcome, <span th:text=\"${name}\">User</span>
+        </span>
+        <a href=\"/logout\" class=\"btn btn-outline-primary\">Logout</a>
+      </div>
+    </div>
+  </nav>
+
+  <div th:if=\"${testMode}\" class=\"alert alert-warning alert-dismissible fade show\" role=\"alert\">
+    <strong>🧪 TEST MODE ACTIVE</strong> - Using mock Betfair API services.<br>
+    <small>Only searches for <strong>detroit</strong> or <strong>freiburg</strong> will return results.</small>
+    <button type=\"button\" class=\"btn-close\" data-bs-dismiss=\"alert\" aria-label=\"Close\"></button>
+  </div>
+
+  <div class=\"container mt-4\">
+    <h1>Betfair API Interaction</h1>
+    <p>Here you will be able to interact with the Betfair API.</p>
+
+    <form method=\"POST\" action=\"/\" class=\"mb-4\">
+      <div class=\"input-group\">
+        <select class=\"form-select\" name=\"eventTypeId\" style=\"max-width: 200px;\">
+          <option th:each=\"type : ${eventTypes}\"
+                  th:value=\"${type.id}\"
+                  th:text=\"${type.name}\"
+                  th:selected=\"${type.id == currentEventTypeId}\">Event Type</option>
+        </select>
+        <input type=\"text\" class=\"form-control\" name=\"searchTerm\" placeholder=\"Enter team/player name (e.g., Arsenal)\" required>
+        <button class=\"btn btn-primary\" type=\"submit\">Search</button>
+      </div>
+    </form>
+
+    <div th:if=\"${results != null and !results.empty}\">
+      <h2>Search Results</h2>
+      <table class=\"table table-striped table-hover\">
+        <thead>
+          <tr>
+            <th>Event Name</th>
+            <th>Date</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each=\"event : ${results}\">
+            <td th:text=\"${event.name}\">Event Name</td>
+            <td th:text=\"${#temporals.format(event.openDate, 'yyyy-MM-dd HH:mm')}\">Date</td>
+            <td>
+              <a th:href=\"@{/event/{id}(id=${event.id})}\" class=\"btn btn-sm btn-info\">View Details</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div th:if=\"${searchTerm != null and (results == null or results.empty)}\" class=\"alert alert-warning\">
+      No events found for your search.
+    </div>
+  </div>
+
+</body>
+</html>"

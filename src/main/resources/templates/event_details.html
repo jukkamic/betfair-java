@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Event Details - Betfair UI</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+  </head>
+  <body>
+    <nav class="navbar navbar-expand-lg navbar-light bg-light">
+      <div class="container-fluid">
+        <a class="navbar-brand" href="/">Betfair UI</a>
+      </div>
+    </nav>
+
+    <div th:if="${testMode}" class="alert alert-warning alert-dismissible fade show" role="alert">
+      <strong>🧪 TEST MODE ACTIVE</strong> - Using mock Betfair API services.
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+
+    <div class="container mt-4">
+      <a href="/" class="btn btn-outline-secondary mb-3">&larr; Back to Search</a>
+      
+      <div th:if="${market}">
+        <h1 th:text="${market.marketName}">Market Name</h1>
+        <p>Event ID: <span th:text="${eventId}">Event ID</span></p>
+        <div class="alert alert-info">
+          Total Implied Probability: <strong th:text="${market.totalImpliedProbability + '%'}">0%</strong>
+        </div>
+        
+        <div class="row">
+          <div th:each="runner : ${market.runners}" class="col-md-6 mb-4">
+            <div class="card">
+              <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0" th:text="${runner.runnerName}">Runner Name</h5>
+                <span class="badge bg-secondary" th:text="${runner.impliedProbability + '%'}">0%</span>
+              </div>
+              <div class="card-body">
+                <div class="row text-center">
+                  <div class="col-6">
+                    <h6 class="text-primary">Back</h6>
+                    <div th:if="${runner.availableToBack != null and !runner.availableToBack.empty}">
+                      <div th:each="back : ${runner.availableToBack}" class="mb-2">
+                        <span class="badge bg-primary fs-5" th:text="${back.price}">Price</span>
+                        <br><small>Size: <span th:text="${back.size}">0</span></small>
+                      </div>
+                    </div>
+                    <span th:if="${runner.availableToBack == null or runner.availableToBack.empty}" class="text-muted">N/A</span>
+                  </div>
+                  <div class="col-6">
+                    <h6 class="text-danger">Lay</h6>
+                    <div th:if="${runner.availableToLay != null and !runner.availableToLay.empty}">
+                      <div th:each="lay : ${runner.availableToLay}" class="mb-2">
+                        <span class="badge bg-danger fs-5" th:text="${lay.price}">Price</span>
+                        <br><small>Size: <span th:text="${lay.size}">0</span></small>
+                      </div>
+                    </div>
+                    <span th:if="${runner.availableToLay == null or runner.availableToLay.empty}" class="text-muted">N/A</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <div th:if="${market == null}" class="alert alert-warning">
+        No market data available for this event.
+      </div>
+    </div>
+  </body>
+</html>
