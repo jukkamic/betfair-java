@@ -1,6 +1,7 @@
 package com.betfair.service;
 
 import com.betfair.dto.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Service
+@ConditionalOnProperty(name = "betfair.mock.enabled", havingValue = "true", matchIfMissing = true)
 public class MockBetfairApiService implements BetfairApiService {
 
     @Override

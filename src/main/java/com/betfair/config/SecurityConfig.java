@@ -1,8 +1,8 @@
 package com.betfair.config;
 
 import com.betfair.model.User;
+import com.betfair.repository.UserRepository;
 import com.betfair.service.CustomUserDetailsService;
-import com.betfair.service.UserService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -30,7 +30,7 @@ import java.io.IOException;
 public class SecurityConfig {
 
     @Autowired
-    private UserService userService;
+    private UserRepository userRepository;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, UserDetailsService userDetailsService) throws Exception {
@@ -43,7 +43,6 @@ public class SecurityConfig {
             .formLogin(form -> form
                 .loginPage("/login")
                 .defaultSuccessUrl("/", true)
-                .failureUrl("/login?error=true")
                 .successHandler(customAuthenticationSuccessHandler())
                 .permitAll()
             )
@@ -66,12 +65,18 @@ public class SecurityConfig {
             @Override
             public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
                 String username = authentication.getName();
-                userService.findByUsername(username).ifPresent(user -> {
-                    HttpSession session = request.getSession(false);
+                System.out.println("========================================");
+                System.out.println("Authentication successful for user: " + username);
+                System.out.println("========================================");
+                
+                userRepository.findByUsername(username).ifPresent(user -> {
+                    HttpSession session = request.getSession(true); // Create session if needed
                     if (session != null) {
                         session.setAttribute("user", user);
+                        System.out.println("User stored in session: " + user.getUsername());
                     }
                 });
+                
                 response.sendRedirect("/");
             }
         };

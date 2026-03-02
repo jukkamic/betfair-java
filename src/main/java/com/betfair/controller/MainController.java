@@ -7,6 +7,7 @@ import com.betfair.service.BetfairApiService;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +27,30 @@ public class MainController {
     @Autowired
     private UserService userService;
 
-    private static final String TEST_MODE = "true";
+    @Autowired
+    private Environment environment;
+
+    private String getSessionToken() {
+        // Check if we're using mock mode
+        boolean mockEnabled = environment.getProperty("betfair.mock.enabled", Boolean.class, true);
+        if (mockEnabled) {
+            return "mock-session-token";
+        } else {
+            // In real mode, this would be obtained from Betfair login
+            return "real-session-token";
+        }
+    }
+
+    private String getApiKey() {
+        // Check if we're using mock mode
+        boolean mockEnabled = environment.getProperty("betfair.mock.enabled", Boolean.class, true);
+        if (mockEnabled) {
+            return "mock-api-key";
+        } else {
+            // In real mode, this would be from configuration
+            return environment.getProperty("betfair.api-key", "");
+        }
+    }
     private static final String SESSION_TOKEN = "mock-session-token";
     private static final String API_KEY = "mock-api-key";
 
@@ -44,8 +68,12 @@ public class MainController {
             model.addAttribute("name", user.getName());
         }
 
-        model.addAttribute("testMode", TEST_MODE);
-        model.addAttribute("eventTypes", betfairApiService.getEventTypes());
+        model.addAttribute("testMode", environment.getProperty("betfair.mock.enabled", Boolean.class, true));
+        
+        List<EventType> eventTypes = betfairApiService.getEventTypes();
+        System.out.println("Event types loaded: " + eventTypes.size() + " types");
+        eventTypes.forEach(type -> System.out.println("  - " + type.getId() + ": " + type.getName()));
+        model.addAttribute("eventTypes", eventTypes);
         
         String currentEventTypeId = (String) session.getAttribute("selectedEventTypeId");
         if (currentEventTypeId == null) {
@@ -74,8 +102,12 @@ public class MainController {
             model.addAttribute("name", user.getName());
         }
 
-        model.addAttribute("testMode", TEST_MODE);
-        model.addAttribute("eventTypes", betfairApiService.getEventTypes());
+        model.addAttribute("testMode", environment.getProperty("betfair.mock.enabled", Boolean.class, true));
+        
+        List<EventType> eventTypes = betfairApiService.getEventTypes();
+        System.out.println("Event types loaded: " + eventTypes.size() + " types");
+        eventTypes.forEach(type -> System.out.println("  - " + type.getId() + ": " + type.getName()));
+        model.addAttribute("eventTypes", eventTypes);
 
         if (eventTypeId != null) {
             session.setAttribute("selectedEventTypeId", eventTypeId);
@@ -86,9 +118,9 @@ public class MainController {
         }
 
         List<BetfairEvent> results = betfairApiService.findEvents(
-            SESSION_TOKEN, 
-            API_KEY, 
-            searchTerm, 
+            getSessionToken(),
+            getApiKey(),
+            searchTerm,
             (String) session.getAttribute("selectedEventTypeId")
         );
         
@@ -114,12 +146,12 @@ public class MainController {
             model.addAttribute("name", user.getName());
         }
 
-        model.addAttribute("testMode", TEST_MODE);
+        model.addAttribute("testMode", environment.getProperty("betfair.mock.enabled", Boolean.class, true));
         model.addAttribute("eventId", eventId);
 
         MarketData marketData = betfairApiService.getMarketData(
-            SESSION_TOKEN, 
-            API_KEY, 
+            getSessionToken(),
+            getApiKey(),
             eventId
         );
         

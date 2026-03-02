@@ -19,6 +19,9 @@ env/
 *.egg
 *.whl
 
+# secrets
+.env*
+
 # Editors
 .vscode/
 .idea/

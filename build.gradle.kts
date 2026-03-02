@@ -26,6 +26,7 @@ dependencies {
     // For Betfair API (HTTP client)
     implementation("org.apache.httpcomponents.client5:httpclient5")
     implementation("com.fasterxml.jackson.core:jackson-databind")
+    implementation("io.github.cdimascio:java-dotenv:3.0.0")
     
     // H2 database for development
     runtimeOnly("com.h2database:h2")

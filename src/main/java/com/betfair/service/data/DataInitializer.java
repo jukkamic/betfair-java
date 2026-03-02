@@ -4,7 +4,10 @@ import com.betfair.model.User;
 import com.betfair.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+
+import java.util.Optional;
 
 @Component
 public class DataInitializer implements CommandLineRunner {
@@ -12,16 +15,44 @@ public class DataInitializer implements CommandLineRunner {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     @Override
     public void run(String... args) throws Exception {
-        // Create a default user if it doesn't exist
-        if (userRepository.count() == 0) {
+        // Create or update default admin user
+        Optional<User> existingUser = userRepository.findByUsername("admin");
+        
+        if (existingUser.isEmpty()) {
+            // Create new user
             User defaultUser = new User();
             defaultUser.setUsername("admin");
-            defaultUser.setPassword("$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"); // password: "password"
+            String encodedPassword = passwordEncoder.encode("password");
+            defaultUser.setPassword(encodedPassword);
             defaultUser.setName("Administrator");
-            userRepository.save(defaultUser);
-            System.out.println("Default user created: username=admin, password=password");
+            User savedUser = userRepository.save(defaultUser);
+            
+            System.out.println("========================================");
+            System.out.println("Default user created successfully!");
+            System.out.println("Username: admin");
+            System.out.println("Password: password");
+            System.out.println("Encoded password: " + encodedPassword);
+            System.out.println("User ID: " + savedUser.getId());
+            System.out.println("========================================");
+        } else {
+            // Update existing user's password
+            User user = existingUser.get();
+            String encodedPassword = passwordEncoder.encode("password");
+            user.setPassword(encodedPassword);
+            userRepository.save(user);
+            
+            System.out.println("========================================");
+            System.out.println("Existing user password updated!");
+            System.out.println("Username: admin");
+            System.out.println("Password: password");
+            System.out.println("Encoded password: " + encodedPassword);
+            System.out.println("User ID: " + user.getId());
+            System.out.println("========================================");
         }
     }
 }

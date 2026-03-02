@@ -1,0 +1,2 @@
+#!/bin/bash
+./gradlew bootRun --args='--spring.devtools.restart.enabled=true'

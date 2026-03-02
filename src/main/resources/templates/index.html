@@ -1,4 +1,4 @@
-"<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 
 <head>
@@ -14,14 +14,14 @@
       <a class="navbar-brand" href="/">Betfair UI</a>
       <div class="d-flex">
         <span class="navbar-text me-3">
-          Welcome, <span th:text="\${name}">User</span>
+          Welcome, <span th:text="${name}">User</span>
         </span>
         <a href="/logout" class="btn btn-outline-primary">Logout</a>
       </div>
     </div>
   </nav>
 
-  <div th:if="\${testMode}" class="alert alert-warning alert-dismissible fade show" role="alert">
+  <div th:if="${testMode}" class="alert alert-warning alert-dismissible fade show" role="alert">
     <strong>&#127880; TEST MODE ACTIVE</strong> - Using mock Betfair API services.<br>
     <small>Only searches for <strong>detroit</strong> or <strong>freiburg</strong> will return results.</small>
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -31,20 +31,21 @@
     <h1>Betfair API Interaction</h1>
     <p>Here you will be able to interact with the Betfair API.</p>
 
-    <form method="POST" action="/" class="mb-4">
+    <form method="POST" action="/" class="mb-4" th:action="@{/}">
+          <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}"/>
       <div class="input-group">
         <select class="form-select" name="eventTypeId" style="max-width: 200px;">
-          <option th:each="type : \${eventTypes}"
-                  th:value="\${type.id}"
-                  th:text="\${type.name}"
-                  th:selected="\${type.id == currentEventTypeId}">Event Type</option>
+          <option th:each="type : ${eventTypes}"
+                  th:value="${type.id}"
+                  th:text="${type.name}"
+                  th:selected="${type.id == currentEventTypeId}">Event Type</option>
         </select>
         <input type="text" class="form-control" name="searchTerm" placeholder="Enter team/player name (e.g., Arsenal)" required>
         <button class="btn btn-primary" type="submit">Search</button>
       </div>
     </form>
 
-    <div th:if="\${results != null and !results.empty}">
+    <div th:if="${results != null and !results.empty}">
       <h2>Search Results</h2>
       <table class="table table-striped table-hover">
         <thead>
@@ -55,21 +56,21 @@
           </tr>
         </thead>
         <tbody>
-          <tr th:each="event : \${results}">
-            <td th:text="\${event.name}">Event Name</td>
-            <td th:text="\${#temporals.format(event.openDate, 'yyyy-MM-dd HH:mm')}">Date</td>
+          <tr th:each="event : ${results}">
+            <td th:text="${event.name}">Event Name</td>
+            <td th:text="${#temporals.format(event.openDate, 'yyyy-MM-dd HH:mm')}">Date</td>
             <td>
-              <a th:href="@{/event/{id}(id=\${event.id})}" class="btn btn-sm btn-info">View Details</a>
+              <a th:href="@{/event/{id}(id=${event.id})}" class="btn btn-sm btn-info">View Details</a>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
 
-    <div th:if="\${searchTerm != null and (results == null or results.empty)}" class="alert alert-warning">
+    <div th:if="${searchTerm != null and (results == null or results.empty)}" class="alert alert-warning">
       No events found for your search.
     </div>
   </div>
 
 </body>
-</html>"
+</html>
