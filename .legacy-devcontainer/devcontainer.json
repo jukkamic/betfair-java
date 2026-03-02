@@ -1,0 +1,18 @@
+{
+    "name": "Betfair dev env with AI",
+    "image": "mcr.microsoft.com/devcontainers/python:3.11",
+    "features": {
+        "ghcr.io/devcontainers/features/common-utils:2": {}
+    },
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-python.python",
+                "ms-python.vscode-pylance",
+                "Continue.continue"
+            ]
+        }
+    },
+    "forwardPorts": [5000],
+    "postCreateCommand": "pip install --upgrade pip && pip install -r requirements.txt"
+}
