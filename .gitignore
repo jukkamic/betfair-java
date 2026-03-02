@@ -1,61 +1,57 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.pyc
-*.pyd
-*.pyo
-*.egg-info/
-.Python
-build/
-dist/
-
-# api client certificates
-ssl/
-
-# Virtual environments
-.venv/
-venv/
-env/
-.env/
-*.egg
-*.whl
-
-# secrets
-.env*
-
-# Editors
-.vscode/
-.idea/
-*.sublime-project
-*.sublime-workspace
-
-# OS generated files
-.DS_Store
-.Trashes
-Thumbs.db
-
-# Testing
-.pytest_cache/
-htmlcov/
-.coverage
-.mypy_cache/
-
-# Jupyter Notebook
-.ipynb_checkpoints/
-
-# Logs and databases
-*.log
-*.sqlite3
-
-# Secrets
-config_secrets.py
-
-# Java
+# Java/C
 *.class
 *.jar
 *.war
 *.ear
-*.gradle/
+*.zip
+*.tar.gz
+*.rar
+hs_err_pid*
+
+# Gradle
+.gradle/
+build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/
+
+# ssl
+ssl/
+
+# IDE
+.idea/
 *.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment Variables & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+certificates/
+
+# Logs
+logs/
+*.log
+
+# H2 Database
+testdb.mv.db
+*.db
+
+# OS
+Thumbs.db
+.DS_Store
+
+# DevContainer
+devcontainer-image/
+
+# Application specific
+application-local.properties

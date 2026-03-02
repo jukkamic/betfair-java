@@ -14,33 +14,7 @@ This project is optimized for **Visual Studio Code Dev Containers** with the **C
 
 # Setup & Installation
 
-## Option 1: Local Installation (Standard)
-
-### Prerequisites
-
-- Python 3.x
-- A Betfair account
-- Betfair API Application Key
-
-1.  **Clone the repository:**
-    ```bash
-    git clone <repository_url>
-    cd <repository_name>
-    ```
-
-2. **Create Python virtual environment**
-    ```bash
-    python -m venv venv
-    source venv/Scripts/activate
-    ```
-   
-3.  **Install dependencies:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-## Option 2: VS Code Dev Container (Recommended)
-
+## VS Code Dev Container (Recommended)
 
 ### Prerequisites
 - Docker Desktop
@@ -58,28 +32,18 @@ VS Code will detect the .devcontainer folder and show a notification asking to "
 *Alternatively, press F1 and select "Dev Containers: Reopen in Container".*
 Done! VS Code will build the container and automatically install the dependencies listed in requirements.txt. You are now ready to code.
 
-
 ## Configuration
 
-### Test mode
-The project may be run in test mode without the need for the following credentials setup procedures.
+### 1. Credentials
 
-```bash
-python app.py --test
-```
-
-### Live mode
-
-### 1. Credentials (`config_secrets.py`)
-
-You need to create a file named `config_secrets.py` in the root directory of the project to store your Betfair credentials. This file is excluded from version control for security.
+You need to create a file named `.env` in the root directory of the project to store your Betfair credentials. This file is excluded from version control for security.
 
 Create `config_secrets.py` and add the following:
 
-```python
-BETFAIR_USERNAME = 'your_betfair_username'
-BETFAIR_PASSWORD = 'your_betfair_password'
-BETFAIR_API_KEY = 'your_betfair_api_key'
+```bash
+BETFAIR_USERNAME = "your_betfair_username"
+BETFAIR_PASSWORD = "your_betfair_password"
+BETFAIR_API_KEY = "your_betfair_api_key"
 ```
 
 ### 2. SSL Certificates
@@ -102,14 +66,14 @@ This project uses the **Non-Interactive (Bot) Login** method, which requires SSL
     - Create a folder named `ssl` in the root directory.
     - Place your generated `client-2048.crt` and `client-2048.key` files inside this `ssl` folder.
 
-    *Note: The path `ssl` is defined in `config.py`. and `.gitignore`* 
+    *Note: The path `ssl` is defined in `.env`. and `.gitignore`* 
 
     Directory structure should look like this:
     ```
     /
-    ├── config_secrets.py
-    ├── config.py
-    ├── main.py
+    ├── build.gradle.kts
+    ├── README.md
+    ├── .env
     ├── ssl/
     │   ├── client-2048.crt
     │   └── client-2048.key
@@ -139,29 +103,8 @@ models:
 
 ## Usage
 
-### Command Line Interface (CLI)
-
-To run the interactive CLI script which logs in and lets you search for markets:
-
-```bash
-python main.py
-```
-
-or, in test mode with mock services:
-
-```bash
-python main.py --test
-```
-
-Follow the prompts to search for a team (e.g., "Arsenal"), select an event, and view the market odds.
-
 ### Web Application
 
 To run the Flask web application:
 
-```bash
-python app.py
-```
-
-Open your browser and navigate to `http://127.0.0.1:5000/`.
-*Note: The current web app implementation contains a basic login and does not yet fully integrate the Betfair API functionality found in `main.py`.*
+Open your browser and navigate to `http://localhost:8080/`.
