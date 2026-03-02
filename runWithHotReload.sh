@@ -3,4 +3,4 @@
 # Changes to Java files will trigger a restart
 # Changes to static resources/templates will reload without restart
 
-./gradlew bootRun --continuous
+./gradlew bootRun --continuous --args='--spring.profiles.active=int'
