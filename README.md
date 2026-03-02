@@ -1,6 +1,6 @@
 # Betfair API Bot & Web App
 
-This project contains a Python script for interacting with the Betfair Exchange API and a simple Flask web application. It allows you to search for football events, view markets, and see current odds.
+This project contains a Java application for interacting with the Betfair Exchange API and a simple Flask web application. It allows you to search for football events, view markets, and see current odds.
 
 ## Development Environment
 
