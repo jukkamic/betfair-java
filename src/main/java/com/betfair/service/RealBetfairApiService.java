@@ -80,7 +80,7 @@ public class RealBetfairApiService implements BetfairApiService {
             String request = buildRequest("listEventTypes", params);
             logger.info("API request: {}", request);
             
-            String response = callApi("listEventTypes", request);
+            String response = callApi(request);
             logger.info("Raw event types response: {}", response);
             
             return parseEventTypes(response);
@@ -96,7 +96,7 @@ public class RealBetfairApiService implements BetfairApiService {
             com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
             params.set("filter", buildEventFilter(searchTerm, eventTypeId));
             String requestBody = buildRequest("listEvents", params);
-            String response = callApi("listEvents", requestBody);
+            String response = callApi(requestBody);
             return parseEvents(response);
         } catch (Exception e) {
             logger.error("Failed to find events", e);
@@ -119,14 +119,14 @@ public class RealBetfairApiService implements BetfairApiService {
             catalogueParams.put("maxResults", "1");
             
             String catalogueRequest = buildRequest("listMarketCatalogue", catalogueParams);
-            String catalogueResponse = callApi("listMarketCatalogue", catalogueRequest);
+            String catalogueResponse = callApi(catalogueRequest);
             String marketId = parseMarketId(catalogueResponse);
             List<Runner> runners = parseRunners(catalogueResponse);
 
             // Get market odds
             JsonNode marketBookParams = buildMarketBookRequest(marketId);
             String oddsRequest = buildRequest("listMarketBook", marketBookParams);
-            String oddsResponse = callApi("listMarketBook", oddsRequest);
+            String oddsResponse = callApi(oddsRequest);
             updateRunnerOdds(runners, oddsResponse);
 
             double totalImplied = runners.stream()
@@ -267,7 +267,7 @@ public class RealBetfairApiService implements BetfairApiService {
         );
     }
 
-    private String callApi(String endpoint, String requestBody) throws IOException {
+    private String callApi(String requestBody) throws IOException {
         // For Betfair JSON-RPC API, all calls go to the same base URL
         // The method name is in the JSON request body, not the URL
         String fullUrl = BETFAIR_API_URL;
@@ -365,19 +365,31 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             JsonNode rootNode = objectMapper.readTree(response);
             
+            // Check if there's content to process - use guard clauses to avoid nesting
+            if (!rootNode.isArray() || rootNode.size() == 0) {
+                logger.info("No content in response - eventTypes is empty");
+                return eventTypes;
+            }
+            
+            JsonNode firstElement = rootNode.get(0);
+            if (!firstElement.has("result") || !firstElement.get("result").isArray()) {
+                logger.info("No result array in response - eventTypes is empty");
+                return eventTypes;
+            }
+            
+            JsonNode resultArray = firstElement.get("result");
+            if (resultArray.size() == 0) {
+                logger.info("Result array is empty - eventTypes is empty");
+                return eventTypes;
+            }
+            
             // Parse JSON-RPC response structure
-            if (rootNode.isArray() && rootNode.size() > 0) {
-                JsonNode firstElement = rootNode.get(0);
-                if (firstElement.has("result") && firstElement.get("result").isArray()) {
-                    JsonNode resultArray = firstElement.get("result");
-                    for (JsonNode resultItem : resultArray) {
-                        if (resultItem.has("eventType")) {
-                            JsonNode eventTypeNode = resultItem.get("eventType");
-                            String id = eventTypeNode.get("id").asText();
-                            String name = eventTypeNode.get("name").asText();
-                            eventTypes.add(new EventType(id, name));
-                        }
-                    }
+            for (JsonNode resultItem : resultArray) {
+                if (resultItem.has("eventType")) {
+                    JsonNode eventTypeNode = resultItem.get("eventType");
+                    String id = eventTypeNode.get("id").asText();
+                    String name = eventTypeNode.get("name").asText();
+                    eventTypes.add(new EventType(id, name));
                 }
             }
             logger.info("Event types loaded: {} types", eventTypes.size());

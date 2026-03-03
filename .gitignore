@@ -54,4 +54,5 @@ Thumbs.db
 devcontainer-image/
 
 # Application specific
-application-local.propertiesnohup.out
+application-local.properties
+nohup.out
