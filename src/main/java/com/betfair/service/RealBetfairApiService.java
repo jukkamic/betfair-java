@@ -446,18 +446,31 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             JsonNode rootNode = objectMapper.readTree(response);
             
-            if (rootNode.isArray() && rootNode.size() > 0) {
-                JsonNode firstElement = rootNode.get(0);
-                if (firstElement.has("result") && firstElement.get("result").isArray()) {
-                    JsonNode resultArray = firstElement.get("result");
-                    if (resultArray.size() > 0) {
-                        JsonNode firstResult = resultArray.get(0);
-                        if (firstResult.has("marketId")) {
-                            return firstResult.get("marketId").asText();
-                        }
-                    }
-                }
+            // Check if there's content to process - use guard clauses to avoid nesting
+            if (!rootNode.isArray() || rootNode.size() == 0) {
+                logger.info("No content in response - marketId is null");
+                return null;
             }
+            
+            JsonNode firstElement = rootNode.get(0);
+            if (!firstElement.has("result") || !firstElement.get("result").isArray()) {
+                logger.info("No result array in response - marketId is null");
+                return null;
+            }
+            
+            JsonNode resultArray = firstElement.get("result");
+            if (resultArray.size() == 0) {
+                logger.info("Result array is empty - marketId is null");
+                return null;
+            }
+            
+            JsonNode firstResult = resultArray.get(0);
+            if (!firstResult.has("marketId")) {
+                logger.info("No marketId in result - marketId is null");
+                return null;
+            }
+            
+            return firstResult.get("marketId").asText();
         } catch (Exception e) {
             logger.error("Failed to parse market ID from response: {}", response, e);
         }
@@ -469,25 +482,38 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             JsonNode rootNode = objectMapper.readTree(response);
             
-            if (rootNode.isArray() && rootNode.size() > 0) {
-                JsonNode firstElement = rootNode.get(0);
-                if (firstElement.has("result") && firstElement.get("result").isArray()) {
-                    JsonNode resultArray = firstElement.get("result");
-                    if (resultArray.size() > 0) {
-                        JsonNode firstResult = resultArray.get(0);
-                        if (firstResult.has("runners") && firstResult.get("runners").isArray()) {
-                            JsonNode runnersArray = firstResult.get("runners");
-                            for (JsonNode runnerNode : runnersArray) {
-                                long selectionId = runnerNode.get("selectionId").asLong();
-                                String name = runnerNode.has("runnerName") ? runnerNode.get("runnerName").asText() : "";
-                                Runner runner = new Runner();
-                                runner.setSelectionId(selectionId);
-                                runner.setRunnerName(name);
-                                runners.add(runner);
-                            }
-                        }
-                    }
-                }
+            // Check if there's content to process - use guard clauses to avoid nesting
+            if (!rootNode.isArray() || rootNode.size() == 0) {
+                logger.info("No content in response - runners is empty");
+                return runners;
+            }
+            
+            JsonNode firstElement = rootNode.get(0);
+            if (!firstElement.has("result") || !firstElement.get("result").isArray()) {
+                logger.info("No result array in response - runners is empty");
+                return runners;
+            }
+            
+            JsonNode resultArray = firstElement.get("result");
+            if (resultArray.size() == 0) {
+                logger.info("Result array is empty - runners is empty");
+                return runners;
+            }
+            
+            JsonNode firstResult = resultArray.get(0);
+            if (!firstResult.has("runners") || !firstResult.get("runners").isArray()) {
+                logger.info("No runners array in result - runners is empty");
+                return runners;
+            }
+            
+            JsonNode runnersArray = firstResult.get("runners");
+            for (JsonNode runnerNode : runnersArray) {
+                long selectionId = runnerNode.get("selectionId").asLong();
+                String name = runnerNode.has("runnerName") ? runnerNode.get("runnerName").asText() : "";
+                Runner runner = new Runner();
+                runner.setSelectionId(selectionId);
+                runner.setRunnerName(name);
+                runners.add(runner);
             }
             logger.info("Runners loaded: {} runners", runners.size());
         } catch (Exception e) {
@@ -500,64 +526,76 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             JsonNode rootNode = objectMapper.readTree(oddsResponse);
             
-            if (rootNode.isArray() && rootNode.size() > 0) {
-                JsonNode firstElement = rootNode.get(0);
-                if (firstElement.has("result") && firstElement.get("result").isArray()) {
-                    JsonNode resultArray = firstElement.get("result");
-                    if (resultArray.size() > 0) {
-                        JsonNode firstResult = resultArray.get(0);
-                        if (firstResult.has("runners") && firstResult.get("runners").isArray()) {
-                            JsonNode runnersArray = firstResult.get("runners");
-                            
-                            for (JsonNode runnerNode : runnersArray) {
-                                long selectionId = runnerNode.get("selectionId").asLong();
-                                
-                                // Find matching runner
-                                for (Runner runner : runners) {
-                                    if (runner.getSelectionId() == selectionId) {
-                                        // Extract back odds (best price to bet on)
-                                        if (runnerNode.has("ex") && 
-                                            runnerNode.get("ex").has("availableToBack") &&
-                                            runnerNode.get("ex").get("availableToBack").isArray()) {
-                                            JsonNode backArray = runnerNode.get("ex").get("availableToBack");
-                                            if (backArray.size() > 0) {
-                                                double bestBackPrice = backArray.get(0).get("price").asDouble();
-                                                double bestBackSize = backArray.get(0).get("size").asDouble();
-                                                List<Runner.Price> availableToBack = new ArrayList<>();
-                                                availableToBack.add(new Runner.Price(
-                                                    java.math.BigDecimal.valueOf(bestBackPrice),
-                                                    java.math.BigDecimal.valueOf(bestBackSize)
-                                                ));
-                                                runner.setAvailableToBack(availableToBack);
-                                            }
-                                        }
-                                        
-                                        // Extract lay odds (best price to bet against)
-                                        if (runnerNode.has("ex") && 
-                                            runnerNode.get("ex").has("availableToLay") &&
-                                            runnerNode.get("ex").get("availableToLay").isArray()) {
-                                            JsonNode layArray = runnerNode.get("ex").get("availableToLay");
-                                            if (layArray.size() > 0) {
-                                                double bestLayPrice = layArray.get(0).get("price").asDouble();
-                                                double bestLaySize = layArray.get(0).get("size").asDouble();
-                                                List<Runner.Price> availableToLay = new ArrayList<>();
-                                                availableToLay.add(new Runner.Price(
-                                                    java.math.BigDecimal.valueOf(bestLayPrice),
-                                                    java.math.BigDecimal.valueOf(bestLaySize)
-                                                ));
-                                                runner.setAvailableToLay(availableToLay);
-                                            }
-                                        }
-                                        
-                                        // Calculate implied probability from best back price
-                                        if (runner.getAvailableToBack() != null && !runner.getAvailableToBack().isEmpty()) {
-                                            double backPrice = runner.getAvailableToBack().get(0).getPrice().doubleValue();
-                                            double impliedProb = 1.0 / backPrice;
-                                            runner.setImpliedProbability(Math.round(impliedProb * 1000.0) / 1000.0);
-                                        }
-                                    }
-                                }
+            // Check if there's content to process - use guard clauses to avoid nesting
+            if (!rootNode.isArray() || rootNode.size() == 0) {
+                logger.info("No content in odds response - runner odds not updated");
+                return;
+            }
+            
+            JsonNode firstElement = rootNode.get(0);
+            if (!firstElement.has("result") || !firstElement.get("result").isArray()) {
+                logger.info("No result array in odds response - runner odds not updated");
+                return;
+            }
+            
+            JsonNode resultArray = firstElement.get("result");
+            if (resultArray.size() == 0) {
+                logger.info("Result array is empty in odds response - runner odds not updated");
+                return;
+            }
+            
+            JsonNode firstResult = resultArray.get(0);
+            if (!firstResult.has("runners") || !firstResult.get("runners").isArray()) {
+                logger.info("No runners array in odds response - runner odds not updated");
+                return;
+            }
+            
+            JsonNode runnersArray = firstResult.get("runners");
+            for (JsonNode runnerNode : runnersArray) {
+                long selectionId = runnerNode.get("selectionId").asLong();
+                
+                // Find matching runner
+                for (Runner runner : runners) {
+                    if (runner.getSelectionId() == selectionId) {
+                        // Extract back odds (best price to bet on)
+                        if (runnerNode.has("ex") && 
+                            runnerNode.get("ex").has("availableToBack") &&
+                            runnerNode.get("ex").get("availableToBack").isArray()) {
+                            JsonNode backArray = runnerNode.get("ex").get("availableToBack");
+                            if (backArray.size() > 0) {
+                                double bestBackPrice = backArray.get(0).get("price").asDouble();
+                                double bestBackSize = backArray.get(0).get("size").asDouble();
+                                List<Runner.Price> availableToBack = new ArrayList<>();
+                                availableToBack.add(new Runner.Price(
+                                    java.math.BigDecimal.valueOf(bestBackPrice),
+                                    java.math.BigDecimal.valueOf(bestBackSize)
+                                ));
+                                runner.setAvailableToBack(availableToBack);
                             }
+                        }
+                        
+                        // Extract lay odds (best price to bet against)
+                        if (runnerNode.has("ex") && 
+                            runnerNode.get("ex").has("availableToLay") &&
+                            runnerNode.get("ex").get("availableToLay").isArray()) {
+                            JsonNode layArray = runnerNode.get("ex").get("availableToLay");
+                            if (layArray.size() > 0) {
+                                double bestLayPrice = layArray.get(0).get("price").asDouble();
+                                double bestLaySize = layArray.get(0).get("size").asDouble();
+                                List<Runner.Price> availableToLay = new ArrayList<>();
+                                availableToLay.add(new Runner.Price(
+                                    java.math.BigDecimal.valueOf(bestLayPrice),
+                                    java.math.BigDecimal.valueOf(bestLaySize)
+                                ));
+                                runner.setAvailableToLay(availableToLay);
+                            }
+                        }
+                        
+                        // Calculate implied probability from best back price
+                        if (runner.getAvailableToBack() != null && !runner.getAvailableToBack().isEmpty()) {
+                            double backPrice = runner.getAvailableToBack().get(0).getPrice().doubleValue();
+                            double impliedProb = 1.0 / backPrice;
+                            runner.setImpliedProbability(Math.round(impliedProb * 1000.0) / 1000.0);
                         }
                     }
                 }
