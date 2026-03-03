@@ -13,10 +13,12 @@ import java.util.List;
 @ConditionalOnProperty(name = "betfair.mock.enabled", havingValue = "true", matchIfMissing = true)
 public class MockBetfairApiService implements BetfairApiService {
 
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(MockBetfairApiService.class);
     private final EventTypesLoader eventTypesLoader;
 
     public MockBetfairApiService(EventTypesLoader eventTypesLoader) {
         this.eventTypesLoader = eventTypesLoader;
+        logger.info("MockBetfairApiService initialized - Using MOCK API");
     }
 
     @Override

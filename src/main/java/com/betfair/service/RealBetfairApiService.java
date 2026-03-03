@@ -8,6 +8,7 @@ import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactory;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.slf4j.Logger;
@@ -28,7 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class RealBetfairApiService implements BetfairApiService {
 
     private static final Logger logger = LoggerFactory.getLogger(RealBetfairApiService.class);
-    private static final String BETFAIR_API_URL = "https://api.betfair.com/exchange/betting/rest/v1.0/";
+    private static final String BETFAIR_API_URL = "https://api.betfair.com/exchange/betting/json-rpc/v1";
     private static final String LOGIN_URL = "https://identitysso.betfair.com/api/login";
 
     @Value("${betfair.username:}")
@@ -45,11 +46,30 @@ public class RealBetfairApiService implements BetfairApiService {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    public RealBetfairApiService() {
+        logger.info("========================================");
+        logger.info("RealBetfairApiService initialized - Using REAL Betfair API");
+        logger.info("========================================");
+    }
+
     @Override
     public List<EventType> getEventTypes() {
         try {
+            logger.info("Getting event types...");
+            logger.info("Username: {}, API Key: {}", username, apiKey != null ? apiKey.substring(0, Math.min(10, apiKey.length())) + "..." : "null");
+            
             String sessionToken = getSessionToken(username, password, apiKey);
-            String response = callApi("listEventTypes", buildRequest(sessionToken, buildFilter()));
+            logger.info("Session token obtained: {}", sessionToken);
+            
+            com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
+            params.set("filter", buildFilter());
+            
+            String request = buildRequest("listEventTypes", params);
+            logger.info("API request: {}", request);
+            
+            String response = callApi("listEventTypes", request);
+            logger.info("Raw event types response: {}", response);
+            
             return parseEventTypes(response);
         } catch (Exception e) {
             logger.error("Failed to get event types", e);
@@ -60,7 +80,9 @@ public class RealBetfairApiService implements BetfairApiService {
     @Override
     public List<BetfairEvent> findEvents(String sessionToken, String apiKey, String searchTerm, String eventTypeId) {
         try {
-            String requestBody = buildRequest(sessionToken, buildEventFilter(searchTerm, eventTypeId));
+            com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
+            params.set("filter", buildEventFilter(searchTerm, eventTypeId));
+            String requestBody = buildRequest("listMarketCatalogue", params);
             String response = callApi("listMarketCatalogue", requestBody);
             return parseEvents(response);
         } catch (Exception e) {
@@ -73,13 +95,16 @@ public class RealBetfairApiService implements BetfairApiService {
     public MarketData getMarketData(String sessionToken, String apiKey, String eventId) {
         try {
             // Get market catalogue
-            String catalogueRequest = buildRequest(sessionToken, buildMarketFilter(eventId));
+            com.fasterxml.jackson.databind.node.ObjectNode catalogueParams = objectMapper.createObjectNode();
+            catalogueParams.set("filter", buildMarketFilter(eventId));
+            String catalogueRequest = buildRequest("listMarketCatalogue", catalogueParams);
             String catalogueResponse = callApi("listMarketCatalogue", catalogueRequest);
             String marketId = parseMarketId(catalogueResponse);
             List<Runner> runners = parseRunners(catalogueResponse);
 
             // Get market odds
-            String oddsRequest = buildRequest(sessionToken, buildMarketBookRequest(marketId));
+            JsonNode marketBookParams = buildMarketBookRequest(marketId);
+            String oddsRequest = buildRequest("listMarketBook", marketBookParams);
             String oddsResponse = callApi("listMarketBook", oddsRequest);
             updateRunnerOdds(runners, oddsResponse);
 
@@ -96,30 +121,79 @@ public class RealBetfairApiService implements BetfairApiService {
 
     @Override
     public String getSessionToken(String username, String password, String apiKey) {
-        // This would normally call the Betfair login API
-        // For now, return a token based on credentials
-        if (username == null || username.isEmpty()) {
-            throw new IllegalArgumentException("Betfair username not configured");
+        try {
+            logger.info("Attempting to login to Betfair...");
+            
+            try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
+                HttpPost httpPost = new HttpPost(LOGIN_URL);
+                httpPost.setHeader("Content-Type", "application/x-www-form-urlencoded");
+                httpPost.setHeader("X-Application", apiKey);
+                
+                String formData = String.format("username=%s&password=%s", username, password);
+                httpPost.setEntity(new StringEntity(formData, ContentType.APPLICATION_FORM_URLENCODED));
+                
+                try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
+                    int statusCode = response.getCode();
+                    String responseBody = new String(response.getEntity().getContent().readAllBytes());
+                    
+                    logger.info("Login response status: {}", statusCode);
+                    logger.debug("Login response body: {}", responseBody);
+                    
+                    if (statusCode != 200) {
+                        throw new RuntimeException("Login failed with status: " + statusCode + ", body: " + responseBody);
+                    }
+                    
+                    // Parse session token from response
+                    JsonNode jsonNode = objectMapper.readTree(responseBody);
+                    String sessionToken = jsonNode.get("token").asText();
+                    
+                    logger.info("Successfully obtained session token");
+                    return sessionToken;
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to get session token", e);
+            throw new RuntimeException("Failed to authenticate with Betfair: " + e.getMessage(), e);
         }
-        return "real-session-token-" + System.currentTimeMillis();
     }
 
-    private String buildRequest(String sessionToken, JsonNode filter) {
-        // Build JSON-RPC request
-        return "{\"filter\":" + filter.toString() + ",\"sort\":\"FIRST_TO_START\",\"maxResults\":\"100\"}";
+        private String buildRequest(String method, JsonNode params) {
+        // Build JSON-RPC request for Betfair API
+        return String.format(
+            "[{\"jsonrpc\":\"2.0\",\"method\":\"SportsAPING/v1.0/%s\",\"params\":%s,\"id\":1}]",
+            method,
+            params.toString()
+        );
     }
 
     private String callApi(String endpoint, String requestBody) throws IOException {
+        // For JSON-RPC, the endpoint is the base URL (method name is in request body)
+        // For REST, we append the endpoint name to the base URL
+        String fullUrl = BETFAIR_API_URL;
+        if (!endpoint.startsWith("listEventTypes") && !endpoint.startsWith("listMarketCatalogue") && !endpoint.startsWith("listMarketBook")) {
+            fullUrl += endpoint;
+        }
+        
+        logger.info("Calling API endpoint: {}", fullUrl);
+        logger.info("Request body: {}", requestBody);
+        
         try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
-            HttpPost httpPost = new HttpPost(BETFAIR_API_URL + endpoint);
+            HttpPost httpPost = new HttpPost(fullUrl);
             httpPost.setHeader("Content-Type", "application/json");
             httpPost.setHeader("X-Authentication", getSessionToken(username, password, apiKey));
             httpPost.setHeader("X-Application", apiKey);
             httpPost.setEntity(new StringEntity(requestBody, ContentType.APPLICATION_JSON));
 
             try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
-                return new String(response.getEntity().getContent().readAllBytes());
+                int statusCode = response.getCode();
+                String responseBody = new String(response.getEntity().getContent().readAllBytes());
+                logger.info("API response status: {}", statusCode);
+                logger.info("API response body: {}", responseBody);
+                return responseBody;
             }
+        } catch (IOException e) {
+            logger.error("IOException when calling API: {}", e.getMessage(), e);
+            throw e;
         }
     }
 
@@ -142,9 +216,29 @@ public class RealBetfairApiService implements BetfairApiService {
     }
 
     private List<EventType> parseEventTypes(String response) {
-        // Parse JSON response and extract event types
         List<EventType> eventTypes = new ArrayList<>();
-        // Add parsing logic here
+        try {
+            JsonNode rootNode = objectMapper.readTree(response);
+            
+            // Parse JSON-RPC response structure
+            if (rootNode.isArray() && rootNode.size() > 0) {
+                JsonNode firstElement = rootNode.get(0);
+                if (firstElement.has("result") && firstElement.get("result").isArray()) {
+                    JsonNode resultArray = firstElement.get("result");
+                    for (JsonNode resultItem : resultArray) {
+                        if (resultItem.has("eventType")) {
+                            JsonNode eventTypeNode = resultItem.get("eventType");
+                            String id = eventTypeNode.get("id").asText();
+                            String name = eventTypeNode.get("name").asText();
+                            eventTypes.add(new EventType(id, name));
+                        }
+                    }
+                }
+            }
+            logger.info("Event types loaded: {} types", eventTypes.size());
+        } catch (Exception e) {
+            logger.error("Failed to parse event types from response: {}", response, e);
+        }
         return eventTypes;
     }
 
