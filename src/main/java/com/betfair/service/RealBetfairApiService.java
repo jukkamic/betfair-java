@@ -404,23 +404,35 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             JsonNode rootNode = objectMapper.readTree(response);
             
+            // Check if there's content to process - use guard clauses to avoid nesting
+            if (!rootNode.isArray() || rootNode.size() == 0) {
+                logger.info("No content in response - events is empty");
+                return events;
+            }
+            
+            JsonNode firstElement = rootNode.get(0);
+            if (!firstElement.has("result") || !firstElement.get("result").isArray()) {
+                logger.info("No result array in response - events is empty");
+                return events;
+            }
+            
+            JsonNode resultArray = firstElement.get("result");
+            if (resultArray.size() == 0) {
+                logger.info("Result array is empty - events is empty");
+                return events;
+            }
+            
             // Parse JSON-RPC response structure
-            if (rootNode.isArray() && rootNode.size() > 0) {
-                JsonNode firstElement = rootNode.get(0);
-                if (firstElement.has("result") && firstElement.get("result").isArray()) {
-                    JsonNode resultArray = firstElement.get("result");
-                    for (JsonNode resultItem : resultArray) {
-                        if (resultItem.has("event")) {
-                            JsonNode eventNode = resultItem.get("event");
-                            String id = eventNode.get("id").asText();
-                            String name = eventNode.get("name").asText();
-                            // Create BetfairEvent with openDate as null for now
-                            BetfairEvent event = new BetfairEvent();
-                            event.setId(id);
-                            event.setName(name);
-                            events.add(event);
-                        }
-                    }
+            for (JsonNode resultItem : resultArray) {
+                if (resultItem.has("event")) {
+                    JsonNode eventNode = resultItem.get("event");
+                    String id = eventNode.get("id").asText();
+                    String name = eventNode.get("name").asText();
+                    // Create BetfairEvent with openDate as null for now
+                    BetfairEvent event = new BetfairEvent();
+                    event.setId(id);
+                    event.setName(name);
+                    events.add(event);
                 }
             }
             logger.info("Events loaded: {} events", events.size());
