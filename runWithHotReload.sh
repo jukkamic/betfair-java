@@ -5,3 +5,4 @@
 # - Changes to static resources/templates will reload without restart
 
 ./gradlew bootRun --args='--spring.devtools.restart.enabled=true --spring.profiles.active=int'
+#./gradlew bootRun --args='-spring.profiles.active=int'

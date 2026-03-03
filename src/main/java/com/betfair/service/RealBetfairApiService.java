@@ -1,16 +1,25 @@
 package com.betfair.service;
 
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.net.ssl.SSLContext;
 
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactory;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.ssl.SSLContexts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,7 +39,7 @@ public class RealBetfairApiService implements BetfairApiService {
 
     private static final Logger logger = LoggerFactory.getLogger(RealBetfairApiService.class);
     private static final String BETFAIR_API_URL = "https://api.betfair.com/exchange/betting/json-rpc/v1";
-    private static final String LOGIN_URL = "https://identitysso.betfair.com/api/login";
+    private static final String LOGIN_URL = "https://identitysso-cert.betfair.com/api/certlogin";
 
     @Value("${betfair.username:}")
     private String username;
@@ -41,8 +50,11 @@ public class RealBetfairApiService implements BetfairApiService {
     @Value("${betfair.api-key:}")
     private String apiKey;
 
-    @Value("${betfair.certificate-path:}")
+    @Value("${betfair.certificate-path}")
     private String certificatePath;
+
+    @Value("${betfair.certificate-password:}")
+    private String certificatePassword;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -122,31 +134,70 @@ public class RealBetfairApiService implements BetfairApiService {
     @Override
     public String getSessionToken(String username, String password, String apiKey) {
         try {
-            logger.info("Attempting to login to Betfair...");
+            logger.info("Attempting to login to Betfair v6...");
             
-            try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
+            // Create SSL context with client certificate
+            SSLContext sslContext = createSSLContext();
+            SSLConnectionSocketFactory sslSocketFactory = new SSLConnectionSocketFactory(sslContext);
+            
+            PoolingHttpClientConnectionManager cm = PoolingHttpClientConnectionManagerBuilder.create()
+                    .setSSLSocketFactory(sslSocketFactory)
+                    .build();
+            
+            // Disable automatic redirects to avoid circular redirect issues
+            org.apache.hc.client5.http.config.RequestConfig requestConfig = org.apache.hc.client5.http.config.RequestConfig.custom()
+                    .setRedirectsEnabled(false)
+                    .build();
+            
+            try (CloseableHttpClient httpClient = HttpClients.custom()
+                    .setConnectionManager(cm)
+                    .setDefaultRequestConfig(requestConfig)
+                    .build()) {
+                
                 HttpPost httpPost = new HttpPost(LOGIN_URL);
                 httpPost.setHeader("Content-Type", "application/x-www-form-urlencoded");
                 httpPost.setHeader("X-Application", apiKey);
                 
-                String formData = String.format("username=%s&password=%s", username, password);
+                // URL-encode username and password as required by Betfair API
+                String encodedUsername = URLEncoder.encode(username, StandardCharsets.UTF_8);
+                String encodedPassword = URLEncoder.encode(password, StandardCharsets.UTF_8);
+                String formData = String.format("username=%s&password=%s", encodedUsername, encodedPassword);
                 httpPost.setEntity(new StringEntity(formData, ContentType.APPLICATION_FORM_URLENCODED));
                 
                 try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
                     int statusCode = response.getCode();
-                    String responseBody = new String(response.getEntity().getContent().readAllBytes());
+                    
+                    // Check for Location header on redirects
+                    String locationHeader = null;
+                    if (response.containsHeader("Location")) {
+                        locationHeader = response.getFirstHeader("Location").getValue();
+                        logger.info("Login redirect location: {}", locationHeader);
+                    }
+                    
+                    // Only read body if we have content
+                    String responseBody = "";
+                    if (response.getEntity() != null) {
+                        responseBody = new String(response.getEntity().getContent().readAllBytes());
+                    }
                     
                     logger.info("Login response status: {}", statusCode);
                     logger.debug("Login response body: {}", responseBody);
                     
                     if (statusCode != 200) {
-                        throw new RuntimeException("Login failed with status: " + statusCode + ", body: " + responseBody);
+                        throw new RuntimeException("Login failed with status: " + statusCode + 
+                            (locationHeader != null ? ", redirect to: " + locationHeader : "") + 
+                            ", body: " + responseBody);
                     }
                     
                     // Parse session token from response
                     JsonNode jsonNode = objectMapper.readTree(responseBody);
-                    String sessionToken = jsonNode.get("token").asText();
+                    logger.info("Betfair loginStatus response: {}", jsonNode.get("loginStatus").asText());
                     
+                    if (!jsonNode.has("sessionToken")) {
+                        throw new RuntimeException("No sessionToken in response: " + responseBody);
+                    }
+                    
+                    String sessionToken = jsonNode.get("sessionToken").asText();
                     logger.info("Successfully obtained session token");
                     return sessionToken;
                 }
@@ -157,7 +208,29 @@ public class RealBetfairApiService implements BetfairApiService {
         }
     }
 
-        private String buildRequest(String method, JsonNode params) {
+    private SSLContext createSSLContext() throws Exception {
+        logger.info("Loading SSL certificate from: {}", certificatePath);
+        logger.info("Certificate password: {}", certificatePassword.isEmpty() ? "(empty)" : "***");
+                
+        KeyStore keyStore = KeyStore.getInstance("PKCS12");
+        
+        // Use empty string for keystore password if none is set
+        char[] keystorePassword = (certificatePassword != null && !certificatePassword.isEmpty()) 
+                ? certificatePassword.toCharArray() 
+                : new char[0];
+        
+        try (FileInputStream keystoreStream = new FileInputStream(certificatePath)) {
+            keyStore.load(keystoreStream, keystorePassword);
+        }
+        
+        logger.info("KeyStore loaded with {} aliases", keyStore.size());
+        
+        return SSLContexts.custom()
+                .loadKeyMaterial(keyStore, keystorePassword)
+                .build();
+    }
+
+    private String buildRequest(String method, JsonNode params) {
         // Build JSON-RPC request for Betfair API
         return String.format(
             "[{\"jsonrpc\":\"2.0\",\"method\":\"SportsAPING/v1.0/%s\",\"params\":%s,\"id\":1}]",
@@ -167,8 +240,8 @@ public class RealBetfairApiService implements BetfairApiService {
     }
 
     private String callApi(String endpoint, String requestBody) throws IOException {
-        // For JSON-RPC, the endpoint is the base URL (method name is in request body)
-        // For REST, we append the endpoint name to the base URL
+        // For JSON-RPC, endpoint is base URL (method name is in request body)
+        // For REST, we append the endpoint name to base URL
         String fullUrl = BETFAIR_API_URL;
         if (!endpoint.startsWith("listEventTypes") && !endpoint.startsWith("listMarketCatalogue") && !endpoint.startsWith("listMarketBook")) {
             fullUrl += endpoint;
@@ -177,7 +250,24 @@ public class RealBetfairApiService implements BetfairApiService {
         logger.info("Calling API endpoint: {}", fullUrl);
         logger.info("Request body: {}", requestBody);
         
-        try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
+        // Create SSL context with client certificate
+        SSLContext sslContext;
+        try {
+            sslContext = createSSLContext();
+        } catch (Exception e) {
+            logger.error("Failed to create SSL context", e);
+            throw new IOException("Failed to create SSL context: " + e.getMessage(), e);
+        }
+        
+        SSLConnectionSocketFactory sslSocketFactory = new SSLConnectionSocketFactory(sslContext);
+        
+        PoolingHttpClientConnectionManager cm = PoolingHttpClientConnectionManagerBuilder.create()
+                    .setSSLSocketFactory(sslSocketFactory)
+                    .build();
+            try (CloseableHttpClient httpClient = HttpClients.custom()
+                    .setConnectionManager(cm)
+                    .build()) {
+            
             HttpPost httpPost = new HttpPost(fullUrl);
             httpPost.setHeader("Content-Type", "application/json");
             httpPost.setHeader("X-Authentication", getSessionToken(username, password, apiKey));
