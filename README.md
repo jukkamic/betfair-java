@@ -38,7 +38,7 @@ Done! VS Code will build the container and automatically install the dependencie
 
 You need to create a file named `.env` in the root directory of the project to store your Betfair credentials. This file is excluded from version control for security.
 
-Create `config_secrets.py` and add the following:
+Create `.env` and add the following:
 
 ```bash
 BETFAIR_USERNAME = "your_betfair_username"

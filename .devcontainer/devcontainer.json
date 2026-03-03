@@ -20,6 +20,5 @@
     },
     "forwardPorts": [
         8080
-    ],
-    "postCreateCommand": "gradle wrapper --gradle-version 8.10"
+    ]
 }
