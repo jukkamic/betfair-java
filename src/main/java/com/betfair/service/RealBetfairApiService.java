@@ -57,6 +57,7 @@ public class RealBetfairApiService implements BetfairApiService {
     private String certificatePassword;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private String cachedSessionToken;
 
     public RealBetfairApiService() {
         logger.info("========================================");
@@ -70,7 +71,7 @@ public class RealBetfairApiService implements BetfairApiService {
             logger.info("Getting event types...");
             logger.info("Username: {}, API Key: {}", username, apiKey != null ? apiKey.substring(0, Math.min(10, apiKey.length())) + "..." : "null");
             
-            String sessionToken = getSessionToken(username, password, apiKey);
+            String sessionToken = getSessionToken();
             logger.info("Session token obtained: {}", sessionToken);
             
             com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
@@ -94,8 +95,8 @@ public class RealBetfairApiService implements BetfairApiService {
         try {
             com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
             params.set("filter", buildEventFilter(searchTerm, eventTypeId));
-            String requestBody = buildRequest("listMarketCatalogue", params);
-            String response = callApi("listMarketCatalogue", requestBody);
+            String requestBody = buildRequest("listEvents", params);
+            String response = callApi("listEvents", requestBody);
             return parseEvents(response);
         } catch (Exception e) {
             logger.error("Failed to find events", e);
@@ -106,9 +107,17 @@ public class RealBetfairApiService implements BetfairApiService {
     @Override
     public MarketData getMarketData(String sessionToken, String apiKey, String eventId) {
         try {
-            // Get market catalogue
+            // Get market catalogue with required parameters
             com.fasterxml.jackson.databind.node.ObjectNode catalogueParams = objectMapper.createObjectNode();
             catalogueParams.set("filter", buildMarketFilter(eventId));
+            
+            // Add required parameters for listMarketCatalogue
+            com.fasterxml.jackson.databind.node.ArrayNode marketProjection = catalogueParams.putArray("marketProjection");
+            marketProjection.add("RUNNER_DESCRIPTION");
+            
+            catalogueParams.put("sort", "FIRST_TO_START");
+            catalogueParams.put("maxResults", "1");
+            
             String catalogueRequest = buildRequest("listMarketCatalogue", catalogueParams);
             String catalogueResponse = callApi("listMarketCatalogue", catalogueRequest);
             String marketId = parseMarketId(catalogueResponse);
@@ -133,8 +142,24 @@ public class RealBetfairApiService implements BetfairApiService {
 
     @Override
     public String getSessionToken(String username, String password, String apiKey) {
+        // Return cached token if available
+        if (cachedSessionToken != null && !cachedSessionToken.isEmpty()) {
+            logger.debug("Using cached session token");
+            return cachedSessionToken;
+        }
+        
+        // Get new token if not cached
+        logger.info("No cached session token, getting new one...");
+        return getNewSessionToken();
+    }
+    
+    private String getSessionToken() {
+        return getSessionToken(username, password, apiKey);
+    }
+    
+    private String getNewSessionToken() {
         try {
-            logger.info("Attempting to login to Betfair v6...");
+            logger.info("Attempting to login to Betfair v7...");
             
             // Create SSL context with client certificate
             SSLContext sslContext = createSSLContext();
@@ -180,13 +205,15 @@ public class RealBetfairApiService implements BetfairApiService {
                         responseBody = new String(response.getEntity().getContent().readAllBytes());
                     }
                     
+                    int substrLen = responseBody.length() > 100 ? 100 : responseBody.length() - 1;
                     logger.info("Login response status: {}", statusCode);
-                    logger.debug("Login response body: {}", responseBody);
+
+                    logger.debug("Login response body: {}",  responseBody.substring(0,substrLen));
                     
                     if (statusCode != 200) {
                         throw new RuntimeException("Login failed with status: " + statusCode + 
                             (locationHeader != null ? ", redirect to: " + locationHeader : "") + 
-                            ", body: " + responseBody);
+                            ", body: " + responseBody.substring(0,substrLen));
                     }
                     
                     // Parse session token from response
@@ -194,11 +221,12 @@ public class RealBetfairApiService implements BetfairApiService {
                     logger.info("Betfair loginStatus response: {}", jsonNode.get("loginStatus").asText());
                     
                     if (!jsonNode.has("sessionToken")) {
-                        throw new RuntimeException("No sessionToken in response: " + responseBody);
+                        throw new RuntimeException("No sessionToken in response: " + responseBody.substring(0,substrLen));
                     }
                     
                     String sessionToken = jsonNode.get("sessionToken").asText();
                     logger.info("Successfully obtained session token");
+                    cachedSessionToken = sessionToken; // Cache the token
                     return sessionToken;
                 }
             }
@@ -240,15 +268,15 @@ public class RealBetfairApiService implements BetfairApiService {
     }
 
     private String callApi(String endpoint, String requestBody) throws IOException {
-        // For JSON-RPC, endpoint is base URL (method name is in request body)
-        // For REST, we append the endpoint name to base URL
+        // For Betfair JSON-RPC API, all calls go to the same base URL
+        // The method name is in the JSON request body, not the URL
         String fullUrl = BETFAIR_API_URL;
-        if (!endpoint.startsWith("listEventTypes") && !endpoint.startsWith("listMarketCatalogue") && !endpoint.startsWith("listMarketBook")) {
-            fullUrl += endpoint;
-        }
         
         logger.info("Calling API endpoint: {}", fullUrl);
         logger.info("Request body: {}", requestBody);
+        
+        // Get cached session token
+        String sessionToken = getSessionToken();
         
         // Create SSL context with client certificate
         SSLContext sslContext;
@@ -270,7 +298,7 @@ public class RealBetfairApiService implements BetfairApiService {
             
             HttpPost httpPost = new HttpPost(fullUrl);
             httpPost.setHeader("Content-Type", "application/json");
-            httpPost.setHeader("X-Authentication", getSessionToken(username, password, apiKey));
+            httpPost.setHeader("X-Authentication", sessionToken);
             httpPost.setHeader("X-Application", apiKey);
             httpPost.setEntity(new StringEntity(requestBody, ContentType.APPLICATION_JSON));
 
@@ -292,17 +320,44 @@ public class RealBetfairApiService implements BetfairApiService {
     }
 
     private JsonNode buildEventFilter(String searchTerm, String eventTypeId) {
-        // Build filter for event search
-        return objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ObjectNode filter = objectMapper.createObjectNode();
+        
+        // textQuery should be a string, not an array
+        filter.put("textQuery", searchTerm);
+        
+        // Use eventTypeIds (plural) as required by Betfair API
+        if (eventTypeId != null && !eventTypeId.isEmpty()) {
+            com.fasterxml.jackson.databind.node.ArrayNode eventTypeIds = filter.putArray("eventTypeIds");
+            eventTypeIds.add(eventTypeId);
+        }
+        
+        return filter;
     }
 
     private JsonNode buildMarketFilter(String eventId) {
-        // Build filter for market data
-        return objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ObjectNode filter = objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ArrayNode eventIds = filter.putArray("eventIds");
+        eventIds.add(eventId);
+        
+        // Add marketTypeCodes to filter for Match Odds markets (matching Python legacy implementation)
+        com.fasterxml.jackson.databind.node.ArrayNode marketTypeCodes = filter.putArray("marketTypeCodes");
+        marketTypeCodes.add("RT_MATCH_ODDS");
+        marketTypeCodes.add("MATCH_ODDS");
+        
+        return filter;
     }
 
     private JsonNode buildMarketBookRequest(String marketId) {
-        return objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ObjectNode params = objectMapper.createObjectNode();
+        
+        com.fasterxml.jackson.databind.node.ArrayNode marketIds = params.putArray("marketIds");
+        marketIds.add(marketId);
+        
+        com.fasterxml.jackson.databind.node.ObjectNode priceProjection = params.putObject("priceProjection");
+        com.fasterxml.jackson.databind.node.ArrayNode priceData = priceProjection.putArray("priceData");
+        priceData.add("EX_BEST_OFFERS");
+        
+        return params;
     }
 
     private List<EventType> parseEventTypes(String response) {
@@ -333,26 +388,159 @@ public class RealBetfairApiService implements BetfairApiService {
     }
 
     private List<BetfairEvent> parseEvents(String response) {
-        // Parse JSON response and extract events
         List<BetfairEvent> events = new ArrayList<>();
-        // Add parsing logic here
+        try {
+            JsonNode rootNode = objectMapper.readTree(response);
+            
+            // Parse JSON-RPC response structure
+            if (rootNode.isArray() && rootNode.size() > 0) {
+                JsonNode firstElement = rootNode.get(0);
+                if (firstElement.has("result") && firstElement.get("result").isArray()) {
+                    JsonNode resultArray = firstElement.get("result");
+                    for (JsonNode resultItem : resultArray) {
+                        if (resultItem.has("event")) {
+                            JsonNode eventNode = resultItem.get("event");
+                            String id = eventNode.get("id").asText();
+                            String name = eventNode.get("name").asText();
+                            // Create BetfairEvent with openDate as null for now
+                            BetfairEvent event = new BetfairEvent();
+                            event.setId(id);
+                            event.setName(name);
+                            events.add(event);
+                        }
+                    }
+                }
+            }
+            logger.info("Events loaded: {} events", events.size());
+        } catch (Exception e) {
+            logger.error("Failed to parse events from response: {}", response, e);
+        }
         return events;
     }
 
     private String parseMarketId(String response) {
-        // Parse market ID from response
-        return "1";
+        try {
+            JsonNode rootNode = objectMapper.readTree(response);
+            
+            if (rootNode.isArray() && rootNode.size() > 0) {
+                JsonNode firstElement = rootNode.get(0);
+                if (firstElement.has("result") && firstElement.get("result").isArray()) {
+                    JsonNode resultArray = firstElement.get("result");
+                    if (resultArray.size() > 0) {
+                        JsonNode firstResult = resultArray.get(0);
+                        if (firstResult.has("marketId")) {
+                            return firstResult.get("marketId").asText();
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Failed to parse market ID from response: {}", response, e);
+        }
+        return null;
     }
 
     private List<Runner> parseRunners(String response) {
-        // Parse runners from market catalogue
         List<Runner> runners = new ArrayList<>();
-        // Add parsing logic here
+        try {
+            JsonNode rootNode = objectMapper.readTree(response);
+            
+            if (rootNode.isArray() && rootNode.size() > 0) {
+                JsonNode firstElement = rootNode.get(0);
+                if (firstElement.has("result") && firstElement.get("result").isArray()) {
+                    JsonNode resultArray = firstElement.get("result");
+                    if (resultArray.size() > 0) {
+                        JsonNode firstResult = resultArray.get(0);
+                        if (firstResult.has("runners") && firstResult.get("runners").isArray()) {
+                            JsonNode runnersArray = firstResult.get("runners");
+                            for (JsonNode runnerNode : runnersArray) {
+                                long selectionId = runnerNode.get("selectionId").asLong();
+                                String name = runnerNode.has("runnerName") ? runnerNode.get("runnerName").asText() : "";
+                                Runner runner = new Runner();
+                                runner.setSelectionId(selectionId);
+                                runner.setRunnerName(name);
+                                runners.add(runner);
+                            }
+                        }
+                    }
+                }
+            }
+            logger.info("Runners loaded: {} runners", runners.size());
+        } catch (Exception e) {
+            logger.error("Failed to parse runners from response: {}", response, e);
+        }
         return runners;
     }
 
     private void updateRunnerOdds(List<Runner> runners, String oddsResponse) {
-        // Update odds from market book response
-        // Add parsing logic here
+        try {
+            JsonNode rootNode = objectMapper.readTree(oddsResponse);
+            
+            if (rootNode.isArray() && rootNode.size() > 0) {
+                JsonNode firstElement = rootNode.get(0);
+                if (firstElement.has("result") && firstElement.get("result").isArray()) {
+                    JsonNode resultArray = firstElement.get("result");
+                    if (resultArray.size() > 0) {
+                        JsonNode firstResult = resultArray.get(0);
+                        if (firstResult.has("runners") && firstResult.get("runners").isArray()) {
+                            JsonNode runnersArray = firstResult.get("runners");
+                            
+                            for (JsonNode runnerNode : runnersArray) {
+                                long selectionId = runnerNode.get("selectionId").asLong();
+                                
+                                // Find matching runner
+                                for (Runner runner : runners) {
+                                    if (runner.getSelectionId() == selectionId) {
+                                        // Extract back odds (best price to bet on)
+                                        if (runnerNode.has("ex") && 
+                                            runnerNode.get("ex").has("availableToBack") &&
+                                            runnerNode.get("ex").get("availableToBack").isArray()) {
+                                            JsonNode backArray = runnerNode.get("ex").get("availableToBack");
+                                            if (backArray.size() > 0) {
+                                                double bestBackPrice = backArray.get(0).get("price").asDouble();
+                                                double bestBackSize = backArray.get(0).get("size").asDouble();
+                                                List<Runner.Price> availableToBack = new ArrayList<>();
+                                                availableToBack.add(new Runner.Price(
+                                                    java.math.BigDecimal.valueOf(bestBackPrice),
+                                                    java.math.BigDecimal.valueOf(bestBackSize)
+                                                ));
+                                                runner.setAvailableToBack(availableToBack);
+                                            }
+                                        }
+                                        
+                                        // Extract lay odds (best price to bet against)
+                                        if (runnerNode.has("ex") && 
+                                            runnerNode.get("ex").has("availableToLay") &&
+                                            runnerNode.get("ex").get("availableToLay").isArray()) {
+                                            JsonNode layArray = runnerNode.get("ex").get("availableToLay");
+                                            if (layArray.size() > 0) {
+                                                double bestLayPrice = layArray.get(0).get("price").asDouble();
+                                                double bestLaySize = layArray.get(0).get("size").asDouble();
+                                                List<Runner.Price> availableToLay = new ArrayList<>();
+                                                availableToLay.add(new Runner.Price(
+                                                    java.math.BigDecimal.valueOf(bestLayPrice),
+                                                    java.math.BigDecimal.valueOf(bestLaySize)
+                                                ));
+                                                runner.setAvailableToLay(availableToLay);
+                                            }
+                                        }
+                                        
+                                        // Calculate implied probability from best back price
+                                        if (runner.getAvailableToBack() != null && !runner.getAvailableToBack().isEmpty()) {
+                                            double backPrice = runner.getAvailableToBack().get(0).getPrice().doubleValue();
+                                            double impliedProb = 1.0 / backPrice;
+                                            runner.setImpliedProbability(Math.round(impliedProb * 1000.0) / 1000.0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            logger.info("Runner odds updated");
+        } catch (Exception e) {
+            logger.error("Failed to update runner odds from response: {}", oddsResponse, e);
+        }
     }
 }
