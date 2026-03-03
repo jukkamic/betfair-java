@@ -13,15 +13,15 @@ import java.util.List;
 @ConditionalOnProperty(name = "betfair.mock.enabled", havingValue = "true", matchIfMissing = true)
 public class MockBetfairApiService implements BetfairApiService {
 
+    private final EventTypesLoader eventTypesLoader;
+
+    public MockBetfairApiService(EventTypesLoader eventTypesLoader) {
+        this.eventTypesLoader = eventTypesLoader;
+    }
+
     @Override
     public List<EventType> getEventTypes() {
-        List<EventType> eventTypes = new ArrayList<>();
-        eventTypes.add(new EventType("1", "Soccer"));
-        eventTypes.add(new EventType("2", "Tennis"));
-        eventTypes.add(new EventType("3", "Golf"));
-        eventTypes.add(new EventType("4", "Cricket"));
-        eventTypes.add(new EventType("6439", "Horse Racing"));
-        return eventTypes;
+        return eventTypesLoader.getEventTypes();
     }
 
     @Override
